@@ -22,12 +22,7 @@ Put disposable local evidence under ignored root `tmp/`; never commit secrets or
 
 Task-maintained documentation must always match the current implementation. Remove superseded values, add newly introduced behavior, and update anything changed by the task. Add a focused document only when the subject cannot remain clear in an existing one.
 
-The following system-admin-owned engineering guidelines are read-only for task agents and **MUST NOT be edited, rewritten, or removed**:
-
-- `docs/engineering/code-rules.md`
-- `docs/engineering/application-design.md`
-
-If a task appears to require changing either protected document, complete the application work without modifying it and report the documentation conflict through the task workflow.
+**NEVER edit or remove the system-admin-owned `docs/engineering/code-rules.md` or `docs/engineering/application-design.md`. If a task appears to need a change to either, complete the application work and report the conflict through the task workflow.**
 
 ## Installed Dependency References
 

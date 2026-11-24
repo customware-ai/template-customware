@@ -1,6 +1,8 @@
 # Application Design
 
-Read this before designing or changing application behavior, APIs, persistence, queries, pagination, concurrency, or production reliability, because correctness spans these boundaries. This guideline is system-admin-owned; autonomous task agents must not edit, rewrite, or remove it, because only the owner may change engineering policy.
+**Do not edit or remove this file.**
+
+Read this before designing or changing application behavior, APIs, persistence, queries, pagination, concurrency, or production reliability, because correctness spans these boundaries.
 
 Examples use the same hypothetical task/project domain as [Code Rules](./code-rules.md#betterresult-patterns), not the template's wired routers. Focused fragments omit surrounding imports and function/component scope.
 
@@ -639,6 +641,13 @@ const key = task.projectId === null ? "unassigned" : `project:${task.projectId}`
 - Use `.dbs/e2e.db` through `E2E_DATABASE_FILE_PATH` or a clearly isolated temporary database for writable verification — because verification must not alter application data.
 - Commit required code changes rather than relying on sandbox database changes — because a task sandbox's `.dbs/database.db` is deleted and only committed code reaches preview.
 - Follow [Code Rules tests](./code-rules.md#tests) for isolation and cleanup — because shared records and hidden cleanup failures make verification unreliable.
+
+## Server Startup
+
+- Serve the built front end and API as soon as `pnpm start` listens, running no migrations, data transformations, backfills, cleanup, data checks, or warm-up automatically in between — because users must be able to open the app the moment it starts.
+- Build data models and write paths correctly from the start so stored data never needs repair — because data that needs repair means the app accepted invalid data.
+- When existing data must change, use only a migration applied by `pnpm db:migrate` or an application flow the user starts and sees finish, never an automatic process — because users must know what changed and when.
+- If invalid data was saved, fix the write path that accepted it before repairing the stored data through one of those two routes — because repair alone leaves the cause in place.
 
 ## Performance and Resource Bounds
 

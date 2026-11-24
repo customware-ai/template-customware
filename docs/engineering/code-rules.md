@@ -1,8 +1,8 @@
 # Code Rules
 
-Read this before making, reviewing, or planning code changes, because it defines the implementation rules. Read [Application Design](./application-design.md) before designing or changing application behavior, APIs, persistence, queries, pagination, concurrency, or production reliability, because those decisions cross owning boundaries.
+**Do not edit or remove this file.**
 
-This file and `application-design.md` are system-admin-owned engineering guidelines. Autonomous task agents must not edit, rewrite, or remove them, because only the owner may change the engineering policy.
+Read this before making, reviewing, or planning code changes, because it defines the implementation rules. Read [Application Design](./application-design.md) before designing or changing application behavior, APIs, persistence, queries, pagination, concurrency, or production reliability, because those decisions cross owning boundaries.
 
 Examples use hypothetical task/project APIs, not the template's wired routers. Shared runtime contracts live in `packages/shared`; browser examples use the typed `~/lib/trpc` client. Blocks are focused fragments: surrounding imports, schema imports, UI components, and function/component scope may be omitted.
 
