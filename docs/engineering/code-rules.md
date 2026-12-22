@@ -329,19 +329,23 @@ return <TaskList filter={filter.value} />;
 
 ```ts
 // Bad: arbitrary server or network messages can disclose internals.
-const save = trpc.tasks.create.useMutation({ onError: (error) => setError(error.message) });
+const save = useMutation(
+  trpc.tasks.create.mutationOptions({ onError: (error) => setError(error.message) }),
+);
 ```
 
 ```ts
 // Good: this example's contract guarantees CONFLICT means a duplicate name.
-const save = trpc.tasks.create.useMutation({
-  onError: (error) =>
-    setError(
-      error.data?.code === "CONFLICT"
-        ? "That name is already in use."
-        : "Could not save. Please try again.",
-    ),
-});
+const save = useMutation(
+  trpc.tasks.create.mutationOptions({
+    onError: (error) =>
+      setError(
+        error.data?.code === "CONFLICT"
+          ? "That name is already in use."
+          : "Could not save. Please try again.",
+      ),
+  }),
+);
 ```
 
 ## Code Quality and Modules

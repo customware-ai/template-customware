@@ -2,6 +2,7 @@
   "extends": "../../apps/app/tsconfig.json",
   "compilerOptions": {
     "composite": false,
+    "lib": ["DOM", "DOM.Iterable", "ES2024"],
     "types": ["vite-plus/test/globals", "@testing-library/jest-dom"]
   },
   "include": ["./**/*"]

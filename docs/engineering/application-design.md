@@ -15,7 +15,7 @@ A normal operation follows one direction:
 
 ```text
 React route or component
-  -> tRPC React Query client
+  -> TanStack Query with typed tRPC options
   -> Hono tRPC endpoint
   -> tRPC procedure
   -> service
@@ -371,17 +371,18 @@ const stored = Result.try({
 
 ### Cache ownership
 
-- Use TanStack Query through `@trpc/react-query` as the sole browser server-state owner rather than mirroring results into component state or another fetch cache — because parallel copies diverge.
+- Use TanStack Query through `@trpc/tanstack-react-query` as the sole browser server-state owner rather than mirroring results into component state or another fetch cache — because parallel copies diverge.
 - Include client filters, ordering, and pagination in tRPC input — because TanStack Query uses input to identify distinct result sets.
 - Set freshness, `staleTime`, `gcTime`, refetch triggers, polling, and bounded read retries per query's data and failure needs — because unrelated queries need different policies.
 - Never automatically retry unsafe mutations — because repeating a write can duplicate effects.
 
 ### Typed operations
 
-- Use typed tRPC `useQuery` for non-list reads — because its contract models a single response.
-- Use typed tRPC `useInfiniteQuery` for cursor pages — because continuation and page ownership belong to the query cache.
-- Use typed tRPC `useMutation` for writes — because it owns mutation state and lifecycle callbacks.
-- Use typed tRPC `useUtils` for cache work — because typed procedure keys prevent mismatched cache operations.
+- Use `useQuery` with typed tRPC `queryOptions` for non-list reads — because its contract models a single response.
+- Use `useInfiniteQuery` with typed tRPC `infiniteQueryOptions` for cursor pages — because continuation and page ownership belong to the query cache.
+- Use `useMutation` with typed tRPC `mutationOptions` for writes — because it owns mutation state and lifecycle callbacks.
+- Use `useQueryClient` with typed tRPC keys and filters for cache work — because typed procedure keys prevent mismatched cache operations.
+- Invalidate with `pathFilter()` when a write affects every variant of a procedure, otherwise with `queryFilter(input, { exact: true })` or `infiniteQueryFilter(input, { exact: true })` — because `queryFilter()` skips infinite queries, and input filters without `exact` also match variants with extra inputs.
 - Use prefetch hooks for likely navigation or pages — because useful predictions can hide request latency.
 
 ### Reconciliation and cancellation
@@ -390,7 +391,7 @@ const stored = Result.try({
 - Show the initial loader only without usable data — because background work is not an initial load.
 - Reconcile authoritative mutation responses when sufficient — because cached predictions must converge on server truth.
 - Invalidate only affected keys and input variants, including lists, ordering, membership, and counts, without whole-cache or unscoped `invalidateQueries()` — because unrelated queries must remain undisturbed.
-- Use tRPC cancellation rather than parallel request plumbing — because the integration owns request and cache lifecycles.
+- Use tRPC cancellation rather than parallel request plumbing, passing `trpc: { abortOnUnmount: true }` in each query's options — because the integration owns request and cache lifecycles but cancels only queries that opt in.
 - Abort work that is no longer useful — because obsolete requests consume resources and can race newer state.
 - Allow useful prefetches to finish populating the cache — because their results can serve upcoming navigation.
 
@@ -398,18 +399,22 @@ Invalidate only affected procedures:
 
 ```ts
 // Bad: invalidates unrelated queries.
-const update = trpc.tasks.update.useMutation({ onSuccess: () => queryClient.invalidateQueries() });
+const update = useMutation(
+  trpc.tasks.update.mutationOptions({ onSuccess: () => queryClient.invalidateQueries() }),
+);
 ```
 
 ```ts
 // Good: an update can change task-list membership and ordering.
-const utils = trpc.useUtils();
-const update = trpc.tasks.update.useMutation({
-  onSuccess: async (saved) => {
-    utils.tasks.byId.setData({ id: saved.id }, saved);
-    await utils.tasks.list.invalidate();
-  },
-});
+const queryClient = useQueryClient();
+const update = useMutation(
+  trpc.tasks.update.mutationOptions({
+    onSuccess: async (saved) => {
+      queryClient.setQueryData(trpc.tasks.byId.queryKey({ id: saved.id }), saved);
+      await queryClient.invalidateQueries(trpc.tasks.list.pathFilter());
+    },
+  }),
+);
 ```
 
 ### Cursor-page UI
@@ -419,14 +424,19 @@ const update = trpc.tasks.update.useMutation({
 
 ```tsx
 // Bad: records after the first 500 cannot be reached.
-const tasks = trpc.tasks.list.useQuery({ limit: 500 });
+const tasks = useQuery(trpc.tasks.list.queryOptions({ limit: 500 }));
 ```
 
 ```tsx
 // Good: continue until the server reports there is no next page.
-const tasks = trpc.tasks.list.useInfiniteQuery(
-  { limit: 25 },
-  { getNextPageParam: (page) => page.nextCursor ?? undefined },
+const tasks = useInfiniteQuery(
+  trpc.tasks.list.infiniteQueryOptions(
+    { limit: 25 },
+    {
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+      trpc: { abortOnUnmount: true },
+    },
+  ),
 );
 const items = tasks.data?.pages.flatMap((page) => page.items) ?? [];
 return (
@@ -453,7 +463,7 @@ return (
 - Make every predictable change optimistic, including create, complete or toggle, edit, and delete — because the user should see the result at once instead of waiting for a round trip.
 - Keep the triggering control disabled with a `Spinner` while the write is in flight and the control is still on screen, even though the result already shows — because the prediction is not saved yet and a repeat click would send the write twice.
 - When a prediction must be written into the cache, cancel affected queries before taking the rollback snapshot — because an in-flight response can overwrite the prediction.
-- Restore that snapshot when the mutation fails — because rejected predictions must not remain visible.
+- Restore that snapshot when the mutation fails, or invalidate the query when there was none — because rejected predictions must not remain visible, and a cancelled first load otherwise stays pending.
 - Reconcile authoritative success data — because the server may return a different result.
 
 #### Overlapping mutations
@@ -464,28 +474,36 @@ return (
 
 ```tsx
 // Bad: whole-list rollback can erase a different mutation's successful edit.
-utils.tasks.list.setInfiniteData(input, previousList);
+queryClient.setQueryData(trpc.tasks.list.infiniteQueryKey(input), previousList);
 ```
 
 ```tsx
 // Good: predict and roll back only this task; refresh every list variant afterwards.
-const utils = trpc.useUtils();
-const update = trpc.tasks.update.useMutation({
-  onMutate: async (change) => {
-    await utils.tasks.byId.cancel({ id: change.id });
-    const previous = utils.tasks.byId.getData({ id: change.id });
-    utils.tasks.byId.setData({ id: change.id }, (current) =>
-      current ? { ...current, ...change } : current,
-    );
-    return { previous };
-  },
-  onError: (_error, change, context) => {
-    if (context?.previous) utils.tasks.byId.setData({ id: change.id }, context.previous);
-    setError("Could not save. Please try again.");
-  },
-  onSuccess: (saved) => utils.tasks.byId.setData({ id: saved.id }, saved),
-  onSettled: () => utils.tasks.list.invalidate(),
-});
+const queryClient = useQueryClient();
+const update = useMutation(
+  trpc.tasks.update.mutationOptions({
+    onMutate: async (change) => {
+      const queryKey = trpc.tasks.byId.queryKey({ id: change.id });
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData(queryKey);
+      queryClient.setQueryData(queryKey, (current) =>
+        current ? { ...current, ...change } : current,
+      );
+      return { queryKey, previous };
+    },
+    onError: (_error, _change, context) => {
+      setError("Could not save. Please try again.");
+      if (!context) return;
+      const { queryKey, previous } = context;
+      // Without a snapshot, the cancelled first load must start again.
+      if (!previous) return queryClient.invalidateQueries({ queryKey });
+      queryClient.setQueryData(queryKey, previous);
+    },
+    onSuccess: (saved) =>
+      queryClient.setQueryData(trpc.tasks.byId.queryKey({ id: saved.id }), saved),
+    onSettled: () => queryClient.invalidateQueries(trpc.tasks.list.pathFilter()),
+  }),
+);
 // The edit form passes disabled={update.isPending} to its Save control.
 ```
 
@@ -495,23 +513,31 @@ const update = trpc.tasks.update.useMutation({
 - Give each row its own mutation — because a shared mutation exposes only the latest call's variables.
 - When the prediction renders outside the submitting component, own the mutation in their nearest shared parent and pass the mutation down, never a copy of its variables in separate state — because a copy is cleared on its own schedule, so the item blinks out before the refreshed list arrives.
 - Return the invalidation promise from `onSettled` — because the mutation then stays pending until the refetch settles, so a successful prediction never flickers away.
+- Cancel the affected queries before invalidating them — because invalidation reuses a first load already in flight, whose response can predate the write and hide the saved item.
 - Show the list's refresh-failed notice with Retry when that refetch fails — because the prediction ends with the mutation and the cached list is then stale.
 
 ```tsx
 // Bad: a focus or polling refetch during the save replaces the pages and drops the temporary row.
-onMutate: () => utils.tasks.list.setInfiniteData(input, (data) => withTemporaryRow(data)),
+onMutate: () =>
+  queryClient.setQueryData(trpc.tasks.list.infiniteQueryKey(input), (data) =>
+    withTemporaryRow(data),
+  ),
 ```
 
 ```tsx
 // Good: each prediction comes from its own mutation until the refreshed list arrives.
-const create = trpc.tasks.create.useMutation({ onSettled: () => utils.tasks.list.invalidate() });
+const refreshTasks = async () => {
+  await queryClient.cancelQueries(trpc.tasks.list.pathFilter());
+  await queryClient.invalidateQueries(trpc.tasks.list.pathFilter());
+};
+const create = useMutation(trpc.tasks.create.mutationOptions({ onSettled: refreshTasks }));
 // In the list, given `create` by the parent it shares with the form:
 {
   create.isPending && <li aria-busy="true">{create.variables.title} · Saving…</li>;
 }
 // In each row:
-const update = trpc.tasks.update.useMutation({ onSettled: () => utils.tasks.list.invalidate() });
-const remove = trpc.tasks.delete.useMutation({ onSettled: () => utils.tasks.list.invalidate() });
+const update = useMutation(trpc.tasks.update.mutationOptions({ onSettled: refreshTasks }));
+const remove = useMutation(trpc.tasks.delete.mutationOptions({ onSettled: refreshTasks }));
 const shown = update.isPending ? { ...task, ...update.variables } : task;
 if (remove.isPending) return null;
 ```
@@ -523,17 +549,17 @@ if (remove.isPending) return null;
 
 ```ts
 // Bad: independent invalidations wait for each other.
-await utils.tasks.list.invalidate();
-await utils.projects.list.invalidate();
-await utils.tags.list.invalidate();
+await queryClient.invalidateQueries(trpc.tasks.list.pathFilter());
+await queryClient.invalidateQueries(trpc.projects.list.pathFilter());
+await queryClient.invalidateQueries(trpc.tags.list.pathFilter());
 ```
 
 ```ts
 // Good: all three invalidations start together.
 await Promise.all([
-  utils.tasks.list.invalidate(),
-  utils.projects.list.invalidate(),
-  utils.tags.list.invalidate(),
+  queryClient.invalidateQueries(trpc.tasks.list.pathFilter()),
+  queryClient.invalidateQueries(trpc.projects.list.pathFilter()),
+  queryClient.invalidateQueries(trpc.tags.list.pathFilter()),
 ]);
 ```
 
@@ -564,15 +590,17 @@ return (
 
 ```ts
 // Bad: this erases text entered while the request was pending.
-const quickAdd = trpc.tasks.create.useMutation({ onSuccess: () => setTitle("") });
+const quickAdd = useMutation(trpc.tasks.create.mutationOptions({ onSuccess: () => setTitle("") }));
 ```
 
 ```ts
 // Good: retain any newer input.
-const quickAdd = trpc.tasks.create.useMutation({
-  onSuccess: (_saved, submitted) =>
-    setTitle((current) => (current === submitted.title ? "" : current)),
-});
+const quickAdd = useMutation(
+  trpc.tasks.create.mutationOptions({
+    onSuccess: (_saved, submitted) =>
+      setTitle((current) => (current === submitted.title ? "" : current)),
+  }),
+);
 ```
 
 **Wait for dependent creates.**

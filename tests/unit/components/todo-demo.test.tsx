@@ -1,88 +1,112 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { AppProviders } from "~/components/app-providers";
 import { TodoDemo } from "~/components/todo-demo";
+import { queryClient, trpc } from "~/lib/trpc";
 
-const mock = vi.hoisted(() => ({
-  query: {
-    isPending: false,
-    isError: false,
-    isFetchNextPageError: false,
-    data: { pages: [{ items: [{ id: 1, title: "Existing todo", completed: false, note: null }] }] },
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    isFetching: false,
-    fetchNextPage: vi.fn(),
-    refetch: vi.fn(),
-  },
-  mutation: {
-    isPending: false,
-    isError: false,
-    error: { data: { code: "CONFLICT" }, message: "secret backend detail" },
-    variables: { title: "First" },
-    mutate: vi.fn(),
-  },
-  invalidate: vi.fn(),
-}));
+const fetchMock = vi.fn<typeof fetch>();
+let titles: string[];
 
-vi.mock("~/lib/trpc", () => ({
-  trpc: {
-    useUtils: () => ({ listTodos: { invalidate: mock.invalidate } }),
-    listTodos: { useInfiniteQuery: () => mock.query },
-    createTodo: { useMutation: () => mock.mutation },
-  },
-}));
+/** Wraps one procedure result in the tRPC batch envelope. */
+function reply(data: unknown): Response {
+  return Response.json([{ result: { data } }]);
+}
+
+/** Answers list reads from `titles` and sends every create to `create`. */
+function serve(create: (title: string) => Promise<Response>): void {
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).includes("/trpc/createTodo")) {
+      return create(JSON.parse(String(init?.body))[0].title);
+    }
+    const items = titles.map((title, id) => ({ id, title, completed: false, note: null }));
+    return reply({ items, nextCursor: null });
+  });
+}
+
+beforeEach(() => {
+  titles = ["Existing todo"];
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  queryClient.clear();
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
 
 describe("TodoDemo", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mock.query.isPending = false;
-    mock.query.isError = false;
-    mock.query.isFetchNextPageError = false;
-    mock.query.hasNextPage = false;
-    mock.query.isFetchingNextPage = false;
-    mock.mutation.isPending = false;
-    mock.mutation.isError = false;
-    mock.mutation.error.data.code = "CONFLICT";
-  });
-
-  it("clears the submitted title only if it has not changed while pending", async () => {
+  it("shows a pending todo, keeps newer input, then refreshes the list", async () => {
     const user = userEvent.setup();
-    const view = render(<TodoDemo />);
+    const saved = Promise.withResolvers<void>();
+    serve(async (title) => {
+      await saved.promise;
+      titles.unshift(title);
+      return reply({ id: 9, title });
+    });
+    render(<TodoDemo />, { wrapper: AppProviders });
+    await screen.findByText("Existing todo");
+    const activity = trpc.todoActivity.queryKey({ dayStarts: ["2026-01-01T00:00:00.000Z"] });
+    queryClient.setQueryData(activity, [0, 0, 0, 0, 0, 0, 0]);
+    queryClient.setQueryData(["unrelated"], true);
     const input = screen.getByRole("textbox", { name: "Todo title" });
     await user.type(input, "First");
     await user.click(screen.getByRole("button", { name: "Add todo" }));
-    expect(mock.mutation.mutate).toHaveBeenCalledWith({ title: "First" }, expect.any(Object));
-    const callback = mock.mutation.mutate.mock.calls[0][1].onSuccess;
-    mock.mutation.isPending = true;
-    view.rerender(<TodoDemo />);
     expect(screen.getByRole("button", { name: /Add todo/ })).toBeDisabled();
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("FirstSaving…");
-    expect(input).toBeEnabled();
     await user.type(input, " more");
-    act(() => callback());
+    saved.resolve();
+    await waitFor(() => expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("FirstOpen"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(input).toHaveValue("First more");
-    mock.mutation.isPending = false;
-    view.rerender(<TodoDemo />);
-    await user.clear(input);
-    await user.type(input, "Second");
-    await user.click(screen.getByRole("button", { name: "Add todo" }));
-    act(() => mock.mutation.mutate.mock.calls[1][1].onSuccess());
-    expect(input).toHaveValue("");
+    expect(queryClient.getQueryState(activity)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["unrelated"])?.isInvalidated).toBe(false);
   });
 
-  it("shows fixed feedback for validation and unknown errors", () => {
-    mock.mutation.isError = true;
-    const view = render(<TodoDemo />);
-    for (const [code, message] of [
-      ["BAD_REQUEST", "Check the todo title and try again."],
-      ["UNKNOWN", "Could not add the todo. Please try again."],
-    ]) {
-      mock.mutation.error.data.code = code;
-      view.rerender(<TodoDemo />);
-      expect(screen.getByRole("alert").textContent).toBe(message);
-      expect(document.body).not.toHaveTextContent("secret backend detail");
-    }
+  it("shows an early save and clears its unchanged title", async () => {
+    const user = userEvent.setup();
+    const firstList = Promise.withResolvers<Response>();
+    serve(async (title) => {
+      titles.unshift(title);
+      return reply({ id: 9, title });
+    });
+    fetchMock.mockReturnValueOnce(firstList.promise);
+    render(<TodoDemo />, { wrapper: AppProviders });
+    const input = screen.getByRole("textbox", { name: "Todo title" });
+    await user.type(input, "Early");
+    await user.click(screen.getByRole("button", { name: "Add todo" }));
+    await waitFor(() => expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true));
+    firstList.resolve(reply({ items: [], nextCursor: null }));
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(await screen.findByText("Early")).toBeVisible();
+  });
+
+  it.each([
+    ["BAD_REQUEST", "Check the todo title and try again."],
+    ["UNKNOWN", "Could not add the todo. Please try again."],
+  ])("shows fixed feedback for a %s error", async (code, message) => {
+    const user = userEvent.setup();
+    serve(async () =>
+      Response.json(
+        [{ error: { message: "secret backend detail", code: -32000, data: { code } } }],
+        { status: 500 },
+      ),
+    );
+    render(<TodoDemo />, { wrapper: AppProviders });
+    await user.type(screen.getByRole("textbox", { name: "Todo title" }), "First");
+    await user.click(screen.getByRole("button", { name: "Add todo" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(document.body).not.toHaveTextContent("secret backend detail");
+  });
+
+  it("aborts the list request when it unmounts", async () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    const view = render(<TodoDemo />, { wrapper: AppProviders });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const signal = fetchMock.mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
   });
 });

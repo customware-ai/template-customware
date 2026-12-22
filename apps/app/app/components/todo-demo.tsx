@@ -1,4 +1,5 @@
 import { CreateTodoInputSchema } from "@cw/shared/todo";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useState, type FormEvent, type ReactElement } from "react";
 
@@ -13,16 +14,28 @@ import { trpc } from "~/lib/trpc";
 export function TodoDemo(): ReactElement {
   const [title, setTitle] = useState("");
   const [invalidTitle, setInvalidTitle] = useState(false);
-  const utils = trpc.useUtils();
-  const todos = trpc.listTodos.useInfiniteQuery(
-    { limit: 5 },
-    {
-      getNextPageParam: (page) => page.nextCursor ?? undefined,
-    },
+  const queryClient = useQueryClient();
+  const todos = useInfiniteQuery(
+    trpc.listTodos.infiniteQueryOptions(
+      { limit: 5 },
+      {
+        getNextPageParam: (page) => page.nextCursor ?? undefined,
+        trpc: { abortOnUnmount: true },
+      },
+    ),
   );
-  const create = trpc.createTodo.useMutation({
-    onSettled: () => Promise.all([utils.listTodos.invalidate(), utils.todoActivity.invalidate()]),
-  });
+  const create = useMutation(
+    trpc.createTodo.mutationOptions({
+      onSettled: () =>
+        Promise.all(
+          [trpc.listTodos.pathFilter(), trpc.todoActivity.pathFilter()].map(async (filter) => {
+            // Invalidation alone reuses a first load already in flight, which can miss this todo.
+            await queryClient.cancelQueries(filter);
+            await queryClient.invalidateQueries(filter);
+          }),
+        ),
+    }),
+  );
   const items = todos.data?.pages.flatMap((page) => page.items) ?? [];
 
   /** Validates the browser input with the same contract as the API. */

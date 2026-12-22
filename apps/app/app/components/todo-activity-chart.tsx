@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState, type ReactElement } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -24,9 +25,12 @@ function lastSevenDays(): Date[] {
 /** Charts todos added per local day for the last week. */
 export function TodoActivityChart(): ReactElement {
   const [days] = useState(lastSevenDays);
-  const activity = trpc.todoActivity.useQuery({
-    dayStarts: days.map((day) => day.toISOString()),
-  });
+  const activity = useQuery(
+    trpc.todoActivity.queryOptions(
+      { dayStarts: days.map((day) => day.toISOString()) },
+      { trpc: { abortOnUnmount: true } },
+    ),
+  );
   const retry = (
     <Button
       className="h-11"

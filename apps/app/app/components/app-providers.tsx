@@ -1,23 +1,9 @@
-"use client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { httpBatchLink } from "@trpc/client";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { queryClient } from "~/lib/trpc";
 
-import { trpc } from "~/lib/trpc";
-
-/** Owns the single tRPC and TanStack Query clients for the browser runtime. */
+/** Provides the browser's server-state cache to the app. */
 export function AppProviders({ children }: { children: ReactNode }): ReactElement {
-  const [queryClient] = useState(() => new QueryClient());
-  const [trpcClient] = useState(() =>
-    trpc.createClient({
-      links: [httpBatchLink({ url: "/trpc" })],
-    }),
-  );
-
-  return (
-    <trpc.Provider client={trpcClient} queryClient={queryClient}>
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    </trpc.Provider>
-  );
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
