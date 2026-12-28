@@ -63,28 +63,23 @@ Re-read files whenever needed, especially after conversation compaction:
 - `README.md` for the project overview and repository conventions.
 - `AGENTS.md` for operational instructions.
 - `docs/main.md`, `docs/engineering/code-rules.md`, and the focused documents relevant to the task.
-- The current task file for its authoritative requirements.
+- `.tasks/task.md` for the task's authoritative requirements.
 - Project-local skills under `.agents/skills/<skill-name>/SKILL.md` when task instructions reference a skill by name.
 
 ### Rules
 
 - Follow every skill referenced by the task instructions.
-- **ALWAYS call `task_complete`. A task is not complete until the script succeeds.**
+- **The main agent ALWAYS finishes the task with the command in `.tasks/completion.md`; the task is not complete until it succeeds.** Subagents report to the main agent and never run it.
 - Never delete, rename, or manually mark task files to simulate completion.
-- Call `task_complete` only after every required implementation, documentation, review, and verification phase has finished.
+- Run it only after every required implementation, documentation, review, and verification phase has finished.
 - Run the checks and behavioral verification required by the active task workflow near the end of the task.
 - Documentation-only changes do not require executable checks unless the task workflow says otherwise.
 - If context is compacted or the conversation becomes long, re-read the task and instructions and continue executing. Do not summarize and stop.
 
-Example:
+Example (each run's script path is in `.tasks/completion.md`):
 
 ```bash
-node /workspace/builder/task_complete.mjs \
-  --projectId "xyz" \
-  --taskId "123" \
-  --taskFilePath "/workspace/development/.tasks/task.md" \
-  --status completed \
-  --summary "Implemented feature X with Y approach"
+node /tmp/cw-task-<id>/task_complete.mjs --summary "Implemented feature X with Y approach"
 ```
 
-Use `--status failed` only when completion is demonstrably impossible with the available task environment. Include a precise summary of the blocker and the work already completed.
+Add `--blocked` only when a required outcome depends on something the task cannot change in its code (an outside service, account, access or setting) and you have confirmed it; the summary then says what is blocked, why, and what was done.
