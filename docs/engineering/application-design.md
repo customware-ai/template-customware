@@ -663,10 +663,10 @@ const key = task.projectId === null ? "unassigned" : `project:${task.projectId}`
 
 ### Verification databases
 
-- Run end-to-end tests against a separately migrated database — because tests must not modify user data.
+- Use `.dbs/e2e.db` only for end-to-end tests, through `E2E_DATABASE_FILE_PATH` — because it holds seeded test records, not the app's data.
 - Create end-to-end test records through the API — because setup must exercise application contracts.
-- Inspect `.dbs/database.db` only read-only during verification, never migrating, seeding, resetting, truncating, deleting, or otherwise mutating it — because it is the application's database.
-- Use `.dbs/e2e.db` through `E2E_DATABASE_FILE_PATH` or a clearly isolated temporary database for writable verification — because verification must not alter application data.
+- Use `.dbs/database.db` directly for all other task work, such as running the app, browser checks and test sign-ins, without resetting or replacing it — because it is a copy that never reaches the live app, and verification depends on its real data.
+- Try a database change on a copy of `.dbs/database.db` only when it must be tested before it is final, such as an unfinished migration — because a change applied to the task's database cannot be undone.
 - Commit required code changes rather than relying on sandbox database changes — because a task sandbox's `.dbs/database.db` is deleted and only committed code reaches preview.
 - Follow [Code Rules tests](./code-rules.md#tests) for isolation and cleanup — because shared records and hidden cleanup failures make verification unreliable.
 
