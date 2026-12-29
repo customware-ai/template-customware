@@ -29,7 +29,8 @@ Verify unfamiliar or uncertain APIs, such as Speedy Router's, against the instal
 
 ## Stack
 
-A React 19 SPA on Speedy Router and a Hono + tRPC API with SQLite through Drizzle; `docs/main.md` maps the repository. Both applications run every function that can fail, every async operation and all structured concurrency through better-result ([code rules](docs/engineering/code-rules.md#betterresult-error-handling)).
+- A React 19 SPA on Speedy Router and a Hono + tRPC API with SQLite through Drizzle; `docs/main.md` maps the repository.
+- Both applications run every function that can fail, every async operation and all structured concurrency through better-result, with typed tagged errors ([code rules](docs/engineering/code-rules.md#betterresult-error-handling)).
 
 The start page and Notes and Todos API are temporary teaching examples. Follow the task-intent cleanup requirements in `README.md`; learning from an example does not authorize retaining its sample domain, records, routes, or migrations in the finished product.
 
