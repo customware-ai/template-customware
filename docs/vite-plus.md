@@ -2,7 +2,7 @@
 
 Vite+ is the repository's unified web toolchain. Its `vp` CLI brings Vite, Rolldown, Vitest, Oxlint, Oxfmt, TypeScript checking, workspace tasks, caching, and Git-hook integration under one configuration. pnpm still defines and installs the workspace.
 
-The repository pins Vite+ `1.11.1` and its matching Vite core alias in the pnpm catalog.
+The repository pins Vite+ `1.12.0` and its matching Vite core alias in the pnpm catalog.
 
 ## Commands
 
