@@ -29,8 +29,8 @@ Verify unfamiliar or uncertain APIs, such as Speedy Router's, against the instal
 
 ## Project Structure & Module Organization
 
-- `apps/app/` – React 19 SPA using Speedy Router, TanStack Query, shadcn components on Base UI, and Tailwind CSS v4. Route configuration is in `apps/app/app/routes.ts`; route modules, layouts, components, and browser utilities live under `apps/app/app/`. The client build outputs to `build/client`.
-- `apps/api/` – Hono + tRPC API with SQLite persistence through Drizzle. Contracts live in `apps/api/src/contracts`, business orchestration in `apps/api/src/services`, database ownership under `apps/api/src/db`, and tRPC procedures in `apps/api/src/trpc`. The server build outputs to `build/server/start.js`.
+- `apps/app/` – React 19 SPA on Speedy Router. Route configuration is in `apps/app/app/routes.ts`; route modules, layouts, components, and browser utilities live under `apps/app/app/`. The client build outputs to `build/client`.
+- `apps/api/` – Hono + tRPC API with SQLite through Drizzle; expected failures use better-result. Contracts live in `apps/api/src/contracts`, business orchestration in `apps/api/src/services`, database ownership under `apps/api/src/db`, and tRPC procedures in `apps/api/src/trpc`. The server build outputs to `build/server/start.js`.
 - `packages/shared/` – Source-level values and contracts consumed by both applications.
 - `tests/` – Existing unit, integration, and isolated Playwright infrastructure. The autonomous task workflow decides what verification a task requires.
 - `build/client/` and `build/server/` – Generated build artifacts. Never edit generated output directly; rebuild it.
